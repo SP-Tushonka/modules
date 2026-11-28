@@ -133,12 +133,18 @@ Validation on 2026-11-29:
 | Native fixture suite from PR source | 76 checks passed |
 | PlayerPrefs store regression suite from PR source | 8 checks passed |
 | Pre-refactor local prototype on EFT 1.3.5.1.48982 | Native startup, SPT profile load, rendered main menu and inventory observed; no Error/Fatal BepInEx log entries in that bounded run |
-| Portable PR bootstrap and opt-in PlayerPrefs wiring in game | Not rerun after extraction/refactoring |
+| Portable PR bootstrap and opt-in PlayerPrefs wiring in game | Core-only 180-second run passed: rendered main menu and Gear inventory visually inspected, 13 native-backed PlayerPrefs methods redirected, no Error/Fatal BepInEx log entries |
 | Raid start, combat, extraction, save after raid | Not verified |
 | Other game builds, Wine, complete native API coverage | Not verified |
 
-The earlier in-game run also had local third-party mod ports installed; it was
-not an isolated core-only regression run. Those ports and personal gameplay
-settings are intentionally outside this change. The first reviewer milestone
-is a clean core-only menu smoke test with matching native prerequisites, then
-raid lifecycle testing. Keep this work in draft until those gaps are resolved.
+The earlier prototype run also had local third-party mod ports installed. The
+subsequent core-only run used the PR source at `d6321e1`, six SPT client modules
+plus a test-only screen traversal/diagnostic plugin, and no third-party client
+or server mods. It used a synthetic QA profile with tutorial completion already
+set. The five original EFT settings files were unchanged; test display values
+were restored and owned game/server processes stopped after observation.
+This bounded run did not test normal game exit or new-profile/tutorial flow.
+
+Third-party ports and personal gameplay settings are intentionally outside
+this change. Independent reproduction and raid lifecycle testing remain the
+next review milestones. Keep this work in draft until those gaps are resolved.
