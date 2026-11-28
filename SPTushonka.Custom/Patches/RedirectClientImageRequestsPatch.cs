@@ -35,8 +35,9 @@ public class RedirectClientImageRequestsPatch : ModulePatch
             {
                 // No mip chain, so the texture quality setting cannot pick a blurrier level for the UI
                 texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                if (ImageConversion.LoadImage(texture, (Il2CppStructArray<byte>)bytes, true))
+                if (ImageConversion.LoadImage(texture, (Il2CppStructArray<byte>)bytes))
                 {
+                    texture.Apply(false, true);
                     texture.filterMode = FilterMode.Bilinear;
                     texture.name = url[(url.LastIndexOf('/') + 1)..];
                 }
