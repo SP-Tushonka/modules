@@ -133,7 +133,7 @@ Validation on 2026-11-29:
 | Native fixture suite from PR source | 76 checks passed |
 | PlayerPrefs store regression suite from PR source | 8 checks passed |
 | Pre-refactor local prototype on EFT 1.3.5.1.48982 | Native startup, SPT profile load, rendered main menu and inventory observed; no Error/Fatal BepInEx log entries in that bounded run |
-| Portable PR bootstrap and opt-in PlayerPrefs wiring in game | Core-only 180-second run passed: rendered main menu and Gear inventory visually inspected, 13 native-backed PlayerPrefs methods redirected, no Error/Fatal BepInEx log entries |
+| Portable PR bootstrap and opt-in PlayerPrefs wiring in game | Core-only 180-second run: profile loading and rendered Gear inventory visually inspected, 13 native-backed PlayerPrefs methods redirected, no Error/Fatal BepInEx log entries. The main-menu screenshot previously attributed to this run belongs to the earlier prototype. |
 | Raid start, combat, extraction, save after raid | Not verified |
 | Other game builds, Wine, complete native API coverage | Not verified |
 
@@ -144,6 +144,44 @@ or server mods. It used a synthetic QA profile with tutorial completion already
 set. The five original EFT settings files were unchanged; test display values
 were restored and owned game/server processes stopped after observation.
 This bounded run did not test normal game exit or new-profile/tutorial flow.
+
+## Comparison with related upstream work
+
+The runtime used for this experiment is Il2CppInterop `f977f8d9` from BepInXDX
+be.57. Related changes were compared by implementation, including overlapping
+fixes:
+
+- [modules #5](https://github.com/SP-Tushonka/modules/pull/5) patches an older
+  trampoline generator with a transpiler. The current runtime already handles
+  small Windows x64 structs centrally, including injected classes, delegates,
+  by-reference copies, and GC write barriers. Keep that common implementation
+  instead of stacking the older, generator-shape-dependent patch on top.
+- [Il2CppInterop #7](https://github.com/SP-Tushonka/Il2CppInterop/pull/7) fixes
+  class-initializer discovery and verifies initialization. That common fix is
+  already present; the build-specific initializer alias here complements it
+  because this game build lacks the expected mono exports. The initializer
+  verification must remain enabled.
+- [Il2CppInterop #8](https://github.com/SP-Tushonka/Il2CppInterop/pull/8) was
+  superseded by `e53a2bf`'s virtual-resolver fix, and
+  [#9](https://github.com/SP-Tushonka/Il2CppInterop/pull/9)'s xref/constructor/string
+  fixes are also already present in the runtime baseline. Preserve those shared
+  fixes rather than duplicating them in this bootstrap.
+- [Il2CppInterop #10](https://github.com/SP-Tushonka/Il2CppInterop/pull/10), by
+  andystaples, is a useful additional fix absent from this baseline. Its actual
+  IL2CPP value-type check correctly treats `Il2CppSystem.Enum` as a reference,
+  where a CLR inheritance check incorrectly adds a hidden struct-return buffer.
+  Commit `49269f45` was cherry-picked with attribution into the local runtime
+  integration branch. The paired Runtime/HarmonySupport build passed eight
+  in-process checks, including native invocation preserving Enum identity and
+  null, and retaining small-struct/ref-struct classification. This is a separate
+  dependency experiment; its code and binaries are not bundled in this PR.
+- [modules #6](https://github.com/SP-Tushonka/modules/pull/6) skips the entire
+  audio-buffer reset. The same fault has not been reproduced on this Unity 6
+  build, so that behavior change has not been adopted.
+
+The Enum checks are targeted ABI evidence, not validation of every Harmony
+patch, delegate signature, or raid lifecycle. The runtime integration remains
+experimental until those broader paths are exercised.
 
 Third-party ports and personal gameplay settings are intentionally outside
 this change. Independent reproduction and raid lifecycle testing remain the
