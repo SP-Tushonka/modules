@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using SPT.Common.Http;
@@ -9,8 +10,8 @@ namespace SPT.Custom.Utils;
 
 public static class BundleManager
 {
-    private const string RuntimePath = "SPT_Runtime/";
-    private const string CachePath = RuntimePath + "user/cache/bundles/";
+    private static readonly string RuntimePath = Path.Combine(BepInEx.Paths.GameRootPath, "SPT_Runtime/");
+    private static readonly string CachePath = RuntimePath + "user/cache/bundles/";
     public static readonly ConcurrentDictionary<string, BundleItem> Bundles;
 
     static BundleManager()
