@@ -20,8 +20,7 @@ public sealed class SaveRegistryLocallyPatches
     private static GetStringDelegate _engineGetString;
     private static int _redirected;
 
-    // Unity passes strings to icalls as a UTF-16 pointer and a length. An empty string points at
-    // address 1 and a null one at nothing.
+    // Unity passes strings to icalls as a UTF-16 pointer and a length
     [StructLayout(LayoutKind.Sequential)]
     private readonly struct ManagedSpan(IntPtr begin, int length)
     {
@@ -80,8 +79,7 @@ public sealed class SaveRegistryLocallyPatches
         Hook<GetStringDelegate>("UnityEngine.PlayerPrefs::GetString_Injected", GetString);
         Hook<HasKeyDelegate>("UnityEngine.PlayerPrefs::HasKey_Injected", HasKey);
         Hook<KeyDelegate>("UnityEngine.PlayerPrefs::DeleteKey_Injected", DeleteKey);
-        Hook<VoidDelegate>("UnityEngine.PlayerPrefs::DeleteAll", () => _sptRegistry.Clear());
-        Hook<VoidDelegate>("UnityEngine.PlayerPrefs::Save", Write);
+        Hook<VoidDelegate>("UnityEngine.PlayerPrefs::DeleteAll", DeleteAll);
 
         _log.LogInfo($"registry: {_redirected} PlayerPrefs icalls redirected to {_registryFilePath}");
     }
@@ -89,13 +87,18 @@ public sealed class SaveRegistryLocallyPatches
     private static void Hook<T>(string icall, T replacement)
         where T : Delegate
     {
-        // The delegate is rooted before the call and never released, because il2cpp keeps the pointer
+        // Interop looks up the icalls the game never calls when a plugin first uses PlayerPrefs, and it throws when it
+        // finds one of these delegates there. Those icalls are left to the engine.
+        if (IL2CPP.il2cpp_resolve_icall(icall) == IntPtr.Zero)
+        {
+            _log.LogInfo($"registry: {icall} is not used by the game, left to the engine");
+            return;
+        }
+
+        // il2cpp keeps the pointer, so the delegate is kept alive for good
         _hooks.Add(replacement);
         var handler = Marshal.GetFunctionPointerForDelegate(replacement);
         IL2CPP.il2cpp_add_internal_call(Marshal.StringToHGlobalAnsi(icall), handler);
-
-        // il2cpp_resolve_icall reads back the table il2cpp_add_internal_call writes to, so any other
-        // address means the name never entered it
         if (IL2CPP.il2cpp_resolve_icall(icall) == handler)
         {
             _redirected++;
@@ -105,28 +108,37 @@ public sealed class SaveRegistryLocallyPatches
         _log.LogWarning($"registry: {icall} did not enter the internal call table, left to the engine");
     }
 
-    // The engine has no null string, so null and empty both read as empty
+    // Dictionary keys cannot be null, so a null string reads as empty
     private static string Text(in ManagedSpan span)
     {
         return span.Length == 0 ? "" : Marshal.PtrToStringUni(span.Begin, span.Length);
     }
 
+    // The game rarely calls Save, and quitting the player skips .NET exit handlers, so every change is written out
+    private static bool Store(string key, object value)
+    {
+        if (!_sptRegistry.TryGetValue(key, out var stored) || !Equals(stored, value))
+        {
+            _sptRegistry[key] = value;
+            Write();
+        }
+
+        return true;
+    }
+
     private static bool TrySetInt(ref ManagedSpan key, int value)
     {
-        _sptRegistry[Text(key)] = value;
-        return true;
+        return Store(Text(key), value);
     }
 
     private static bool TrySetFloat(ref ManagedSpan key, float value)
     {
-        _sptRegistry[Text(key)] = value;
-        return true;
+        return Store(Text(key), value);
     }
 
     private static bool TrySetString(ref ManagedSpan key, ref ManagedSpan value)
     {
-        _sptRegistry[Text(key)] = Text(value);
-        return true;
+        return Store(Text(key), Text(value));
     }
 
     private static int GetInt(ref ManagedSpan key, int fallback)
@@ -146,7 +158,7 @@ public sealed class SaveRegistryLocallyPatches
     }
 
     // The caller frees the result with Unity's allocator, so the engine has to make the copy. Asking it
-    // for a key it never holds returns the default, and every write lands here instead of in the engine.
+    // for a key it never stores hands back the value passed as the default.
     private static void GetString(ref ManagedSpan key, ref ManagedSpan fallback, out ManagedSpan result)
     {
         var missing = _unsetKey;
@@ -175,7 +187,16 @@ public sealed class SaveRegistryLocallyPatches
 
     private static void DeleteKey(ref ManagedSpan key)
     {
-        _sptRegistry.Remove(Text(key));
+        if (_sptRegistry.Remove(Text(key)))
+        {
+            Write();
+        }
+    }
+
+    private static void DeleteAll()
+    {
+        _sptRegistry.Clear();
+        Write();
     }
 
     private static void Init()
@@ -193,9 +214,6 @@ public sealed class SaveRegistryLocallyPatches
                 File.WriteAllText(_registryFilePath, "{}");
             }
         }
-
-        // The engine flushes its own store on quit natively, so the file is written here as well.
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => Write();
     }
 
     private static Dictionary<string, object> Read(string json)
@@ -206,7 +224,8 @@ public sealed class SaveRegistryLocallyPatches
             loaded[entry.Key] = entry.Value.ValueKind switch
             {
                 JsonValueKind.String => entry.Value.GetString(),
-                JsonValueKind.Number => entry.Value.TryGetInt32(out var number) ? number : entry.Value.GetSingle(),
+                // Each branch is boxed on its own. A plain conditional turns every int into a float, which GetInt skips.
+                JsonValueKind.Number => entry.Value.TryGetInt32(out var number) ? (object)number : entry.Value.GetSingle(),
                 _ => entry.Value.ToString(),
             };
         }
