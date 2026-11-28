@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>SPT.CompatibilityBootstrap</AssemblyName>
+    <IcedAssembly Condition="'$(IcedAssembly)' == ''">$(GameDir)/BepInEx/core/Iced.dll</IcedAssembly>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../SPTushonka.PrePatch/Loader/PeView.cs" Link="PeView.cs" />
+    <Compile Remove="tests/**/*.cs" />
+    <EmbeddedResource Include="profile-48982.json" LogicalName="profile-48982.json" />
+    <Reference Include="Iced"><HintPath>$(IcedAssembly)</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+  <Target Name="ValidateIced" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(IcedAssembly)')" Text="Set GameDir to an SPT install or pass IcedAssembly from the matching BepInXDX core." />
+  </Target>
+</Project>

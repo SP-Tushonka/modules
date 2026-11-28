@@ -62,6 +62,12 @@ public sealed class SaveRegistryLocallyPatches
 
     public static void Enable()
     {
+        if (AppContext.TryGetSwitch("SPTushonka.Experimental.Eft48982", out bool experimental) && experimental)
+        {
+            NativePlayerPrefsPatches.Enable();
+            return;
+        }
+
         var engineGetString = IL2CPP.il2cpp_resolve_icall("UnityEngine.PlayerPrefs::GetString_Injected");
         if (engineGetString == IntPtr.Zero)
         {

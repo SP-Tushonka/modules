@@ -1,0 +1,3 @@
+LIBRARY owned_forwarder_fixture
+EXPORTS
+    forwarded_add=owned_export_alias_fixture.original_add

@@ -1,0 +1,7 @@
+EXPORTS
+    fixture_nonleaf @1
+    original_add @2
+    original_data @3 DATA
+    fixture_prefixed_prologue @4
+    fixture_relative_prologue @5
+    fixture_branch_into_prologue @6

@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../ExportAliases.cs;../OwnedNativeAdapters.cs" Link="Native/%(Filename)%(Extension)" />
+    <Reference Include="Iced"><HintPath>$(IcedAssembly)</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+</Project>

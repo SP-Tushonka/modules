@@ -19,6 +19,11 @@ The projects reference BepInEx and the interop assemblies straight out of the ga
 by `GameDir` in `Directory.Build.props`. Build `Modules.slnx` in Release, then copy
 `Build/BepInEx` over the install. Plugins live in `plugins/sptushonka/`, not loose in `plugins/`.
 
+An opt-in developer experiment for EFT 1.3.5.1.48982 is documented in
+[`experimental/eft-48982`](experimental/eft-48982/README.md). It is not part of
+the default build or a complete installable release; see its prerequisites and
+validation limits before using it.
+
 ## Privacy
 SPT is an open source project. Your commit credentials as author of a commit will be visible by anyone. Please make sure you understand this before submitting a PR.
 Feel free to use a "fake" username and email on your commits by using the following commands:

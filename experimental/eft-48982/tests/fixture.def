@@ -1,0 +1,5 @@
+EXPORTS
+    original_add @7
+    original_data @8 DATA
+    hidden_add @10 NONAME
+    z_original_multiply @11
