@@ -1,17 +1,17 @@
 using System;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using BepInEx;
-using BepInEx.Logging;
 using BepInEx.Preloader.Core.Patching;
 using SPTushonka.PrePatch.Loader;
 using SPTushonka.PrePatch.Tushonka;
 
 namespace SPTushonka.PrePatch;
 
-// The game's il2cpp exports take a token argument and return garbage without it, so Il2CppInterop's
-// documented calls all fail. The export entries are rewritten in memory. No game file is modified.
+// The client's il2cpp exports are randomised and take a key argument its stock signature does not
+// carry, which the loader answers and sidesteps before any of this runs. What is left here is the
+// check that it worked, because Il2CppInterop hands out placeholder methods when a lookup fails and
+// the first Harmony patch then faults inside il2cpp.
 [PatcherPluginInfo("com.sptushonka.prepatch", "SPTushonka PrePatch", PluginInfo.Version)]
 public class SPTushonkaPrePatcher : BasePatcher
 {
@@ -20,7 +20,6 @@ public class SPTushonkaPrePatcher : BasePatcher
 
     public override void Initialize()
     {
-        //Logger.Listeners.Add(new LoaderLogListener());
         StartupChecks.Run(Log);
         try
         {
@@ -35,16 +34,11 @@ public class SPTushonkaPrePatcher : BasePatcher
             Log.LogInfo($"abi: GameAssembly.dll @ 0x{gameAssembly.BaseAddress.ToInt64():X}");
             LogBuild();
 
-            var pe = new PeView(File.ReadAllBytes(gameAssembly.FileName));
-            new ExportRestorer(Log, pe, gameAssembly.BaseAddress).Run();
-
-            // Il2CppInterop hands out placeholder methods when these lookups fail and the first Harmony
-            // patch then faults inside il2cpp. Better to stop here with the reason in the log.
             var assemblies = Il2CppProbe.AssemblyCount();
             var type = Il2CppProbe.FindClass("mscorlib.dll", "System", "Type");
             if (type == IntPtr.Zero)
             {
-                Log.LogFatal($"abi: il2cpp domain lists {assemblies} assemblies and cannot resolve System.Type, the restored exports are not answering. Stopping.");
+                Log.LogFatal($"abi: il2cpp domain lists {assemblies} assemblies and cannot resolve System.Type, the loader's exports are not answering. Stopping.");
                 Environment.Exit(1);
             }
 
@@ -56,16 +50,15 @@ public class SPTushonkaPrePatcher : BasePatcher
             }
 
             Log.LogInfo($"abi: il2cpp domain lists {assemblies} assemblies, System.Type has {methods} methods, op_Equality at 0x{opEquality.ToInt64():X}");
-            InteropCorrections.Install(Log, pe, gameAssembly.BaseAddress);
         }
         catch (Exception ex)
         {
-            Log.LogError($"abi: restore failed: {ex}");
+            Log.LogError($"abi: probe failed: {ex}");
         }
     }
 
-    // The export gate decoder is checked against each new build with gatereport, so the build is
-    // logged rather than compared to a list.
+    // The loader refuses to run against a build its own constants do not name, so the build is
+    // logged rather than compared to a list here.
     private void LogBuild()
     {
         try
