@@ -134,6 +134,7 @@ Validation on 2026-11-29:
 | PlayerPrefs store regression suite from PR source | 8 checks passed |
 | Pre-refactor local prototype on EFT 1.3.5.1.48982 | Native startup, SPT profile load, rendered main menu and inventory observed; no Error/Fatal BepInEx log entries in that bounded run |
 | Portable PR bootstrap and opt-in PlayerPrefs wiring in game | Core-only 180-second run: profile loading and rendered Gear inventory visually inspected, 13 native-backed PlayerPrefs methods redirected, no Error/Fatal BepInEx log entries. The main-menu screenshot previously attributed to this run belongs to the earlier prototype. |
+| Subsequent baseline and Enum-integration comparison | Two 300-second runs using the same diagnostic plugin both reached the rendered main menu (including its first-PvE information modal), Gear inventory, and PMC/Factory selection; no Error/Fatal BepInEx entries in either run. No raid was launched. |
 | Raid start, combat, extraction, save after raid | Not verified |
 | Other game builds, Wine, complete native API coverage | Not verified |
 
@@ -182,6 +183,12 @@ fixes:
 The Enum checks are targeted ABI evidence, not validation of every Harmony
 patch, delegate signature, or raid lifecycle. The runtime integration remains
 experimental until those broader paths are exercised.
+
+A separate run with a modified traversal plugin hit a native access violation
+inside a UnityPlayer memory-copy operation after profile selection. The fault
+did not recur in the subsequent paired 300-second observations with the prior
+diagnostic plugin, but its cause is unresolved. Those observations do not prove
+that the diagnostic change caused it or that either runtime is crash-free.
 
 Third-party ports and personal gameplay settings are intentionally outside
 this change. Independent reproduction and raid lifecycle testing remain the
