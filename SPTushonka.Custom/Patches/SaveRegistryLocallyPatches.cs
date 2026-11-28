@@ -10,86 +10,172 @@ namespace SPTushonka.Custom.Patches;
 
 public sealed class SaveRegistryLocallyPatches
 {
+    private const string UnsetKey = "SPTushonka.Registry.Unset";
     private static readonly string _sptRegistryPath = Path.Combine(Environment.CurrentDirectory, "SPT_Runtime", "user", "sptRegistry");
     private static readonly string _registryFilePath = Path.Combine(_sptRegistryPath, "registry.json");
     private static readonly ManualLogSource _log = Logger.CreateLogSource("SPTushonka Registry");
+    private static readonly ManagedSpan _unsetKey = new(Marshal.StringToHGlobalUni(UnsetKey), UnsetKey.Length);
     private static Dictionary<string, object> _sptRegistry = [];
     private static readonly List<Delegate> _hooks = [];
+    private static GetStringDelegate _engineGetString;
+    private static int _redirected;
+
+    // Unity passes strings to icalls as a UTF-16 pointer and a length. An empty string points at
+    // address 1 and a null one at nothing.
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly struct ManagedSpan(IntPtr begin, int length)
+    {
+        public readonly IntPtr Begin = begin;
+        public readonly int Length = length;
+    }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.I1)]
-    private delegate bool SetIntDelegate(IntPtr key, int value);
+    private delegate bool SetIntDelegate(ref ManagedSpan key, int value);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.I1)]
-    private delegate bool SetFloatDelegate(IntPtr key, float value);
+    private delegate bool SetFloatDelegate(ref ManagedSpan key, float value);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.I1)]
-    private delegate bool SetStringDelegate(IntPtr key, IntPtr value);
+    private delegate bool SetStringDelegate(ref ManagedSpan key, ref ManagedSpan value);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate int GetIntDelegate(IntPtr key, int fallback);
+    private delegate int GetIntDelegate(ref ManagedSpan key, int fallback);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate float GetFloatDelegate(IntPtr key, float fallback);
+    private delegate float GetFloatDelegate(ref ManagedSpan key, float fallback);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate IntPtr GetStringDelegate(IntPtr key, IntPtr fallback);
+    private delegate void GetStringDelegate(ref ManagedSpan key, ref ManagedSpan fallback, out ManagedSpan result);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     [return: MarshalAs(UnmanagedType.I1)]
-    private delegate bool HasKeyDelegate(IntPtr key);
+    private delegate bool HasKeyDelegate(ref ManagedSpan key);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate void KeyDelegate(IntPtr key);
+    private delegate void KeyDelegate(ref ManagedSpan key);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate void VoidDelegate();
 
     public static void Enable()
     {
+        var engineGetString = IL2CPP.il2cpp_resolve_icall("UnityEngine.PlayerPrefs::GetString_Injected");
+        if (engineGetString == IntPtr.Zero)
+        {
+            _log.LogWarning("registry: PlayerPrefs icalls cannot be found by name on this build, left to the engine");
+            return;
+        }
+
+        _engineGetString = Marshal.GetDelegateForFunctionPointer<GetStringDelegate>(engineGetString);
         Init();
 
-        Hook<SetIntDelegate>("UnityEngine.PlayerPrefs::TrySetInt", (key, value) => Set(key, value));
-        Hook<SetFloatDelegate>("UnityEngine.PlayerPrefs::TrySetFloat", (key, value) => Set(key, value));
-        Hook<SetStringDelegate>("UnityEngine.PlayerPrefs::TrySetSetString", (key, value) => Set(key, IL2CPP.Il2CppStringToManaged(value)));
-        Hook<GetIntDelegate>("UnityEngine.PlayerPrefs::GetInt", (key, fallback) => Get(key, out var value) ? Convert.ToInt32(value) : fallback);
-        Hook<GetFloatDelegate>("UnityEngine.PlayerPrefs::GetFloat", (key, fallback) => Get(key, out var value) ? Convert.ToSingle(value) : fallback);
-        Hook<GetStringDelegate>(
-            "UnityEngine.PlayerPrefs::GetString",
-            (key, fallback) => Get(key, out var value) ? IL2CPP.ManagedStringToIl2Cpp(Convert.ToString(value)) : fallback
-        );
-        Hook<HasKeyDelegate>("UnityEngine.PlayerPrefs::HasKey", key => _sptRegistry.ContainsKey(IL2CPP.Il2CppStringToManaged(key)));
-        Hook<KeyDelegate>("UnityEngine.PlayerPrefs::DeleteKey", key => _sptRegistry.Remove(IL2CPP.Il2CppStringToManaged(key)));
+        Hook<SetIntDelegate>("UnityEngine.PlayerPrefs::TrySetInt_Injected", TrySetInt);
+        Hook<SetFloatDelegate>("UnityEngine.PlayerPrefs::TrySetFloat_Injected", TrySetFloat);
+        Hook<SetStringDelegate>("UnityEngine.PlayerPrefs::TrySetSetString_Injected", TrySetString);
+        Hook<GetIntDelegate>("UnityEngine.PlayerPrefs::GetInt_Injected", GetInt);
+        Hook<GetFloatDelegate>("UnityEngine.PlayerPrefs::GetFloat_Injected", GetFloat);
+        Hook<GetStringDelegate>("UnityEngine.PlayerPrefs::GetString_Injected", GetString);
+        Hook<HasKeyDelegate>("UnityEngine.PlayerPrefs::HasKey_Injected", HasKey);
+        Hook<KeyDelegate>("UnityEngine.PlayerPrefs::DeleteKey_Injected", DeleteKey);
         Hook<VoidDelegate>("UnityEngine.PlayerPrefs::DeleteAll", () => _sptRegistry.Clear());
         Hook<VoidDelegate>("UnityEngine.PlayerPrefs::Save", Write);
 
-        _log.LogInfo($"registry: {_hooks.Count} PlayerPrefs icalls redirected to {_registryFilePath}");
+        _log.LogInfo($"registry: {_redirected} PlayerPrefs icalls redirected to {_registryFilePath}");
     }
 
     private static void Hook<T>(string icall, T replacement)
         where T : Delegate
     {
-        if (IL2CPP.il2cpp_resolve_icall(icall) == IntPtr.Zero)
+        // The delegate is rooted before the call and never released, because il2cpp keeps the pointer
+        _hooks.Add(replacement);
+        var handler = Marshal.GetFunctionPointerForDelegate(replacement);
+        IL2CPP.il2cpp_add_internal_call(Marshal.StringToHGlobalAnsi(icall), handler);
+
+        // il2cpp_resolve_icall reads back the table il2cpp_add_internal_call writes to, so any other
+        // address means the name never entered it
+        if (IL2CPP.il2cpp_resolve_icall(icall) == handler)
         {
-            _log.LogWarning($"registry: {icall} is not an icall on this build, left to the engine");
+            _redirected++;
             return;
         }
 
-        _hooks.Add(replacement);
-        IL2CPP.il2cpp_add_internal_call(Marshal.StringToHGlobalAnsi(icall), Marshal.GetFunctionPointerForDelegate(replacement));
+        _log.LogWarning($"registry: {icall} did not enter the internal call table, left to the engine");
     }
 
-    private static bool Set(IntPtr key, object value)
+    // The engine has no null string, so null and empty both read as empty
+    private static string Text(in ManagedSpan span)
     {
-        _sptRegistry[IL2CPP.Il2CppStringToManaged(key)] = value;
+        return span.Length == 0 ? "" : Marshal.PtrToStringUni(span.Begin, span.Length);
+    }
+
+    private static bool TrySetInt(ref ManagedSpan key, int value)
+    {
+        _sptRegistry[Text(key)] = value;
         return true;
     }
 
-    private static bool Get(IntPtr key, out object value)
+    private static bool TrySetFloat(ref ManagedSpan key, float value)
     {
-        return _sptRegistry.TryGetValue(IL2CPP.Il2CppStringToManaged(key), out value);
+        _sptRegistry[Text(key)] = value;
+        return true;
+    }
+
+    private static bool TrySetString(ref ManagedSpan key, ref ManagedSpan value)
+    {
+        _sptRegistry[Text(key)] = Text(value);
+        return true;
+    }
+
+    private static int GetInt(ref ManagedSpan key, int fallback)
+    {
+        return _sptRegistry.GetValueOrDefault(Text(key)) is int value ? value : fallback;
+    }
+
+    // registry.json writes a whole float without a fraction, so it can load back as an int
+    private static float GetFloat(ref ManagedSpan key, float fallback)
+    {
+        return _sptRegistry.GetValueOrDefault(Text(key)) switch
+        {
+            float value => value,
+            int value => value,
+            _ => fallback,
+        };
+    }
+
+    // The caller frees the result with Unity's allocator, so the engine has to make the copy. Asking it
+    // for a key it never holds returns the default, and every write lands here instead of in the engine.
+    private static void GetString(ref ManagedSpan key, ref ManagedSpan fallback, out ManagedSpan result)
+    {
+        var missing = _unsetKey;
+        if (_sptRegistry.GetValueOrDefault(Text(key)) is not string stored)
+        {
+            _engineGetString(ref missing, ref fallback, out result);
+            return;
+        }
+
+        var pin = GCHandle.Alloc(stored, GCHandleType.Pinned);
+        try
+        {
+            var value = new ManagedSpan(pin.AddrOfPinnedObject(), stored.Length);
+            _engineGetString(ref missing, ref value, out result);
+        }
+        finally
+        {
+            pin.Free();
+        }
+    }
+
+    private static bool HasKey(ref ManagedSpan key)
+    {
+        return _sptRegistry.ContainsKey(Text(key));
+    }
+
+    private static void DeleteKey(ref ManagedSpan key)
+    {
+        _sptRegistry.Remove(Text(key));
     }
 
     private static void Init()
