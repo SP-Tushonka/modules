@@ -12,6 +12,7 @@ using SPTushonka.Reflection.Patching;
 namespace SPTushonka.Custom;
 
 [BepInPlugin("com.sptushonka.custom", "SPTushonka Custom", PluginInfo.Version)]
+[BepInDependency(ConfigurationManagerTooltipPatch.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
 public class Plugin : BasePlugin
 {
     // Redirect the game's icon cache to the SPT_Runtime directory
@@ -53,6 +54,11 @@ public class Plugin : BasePlugin
         EnumConverterStubs.Apply(Log);
 
         new PatchManager(this, true).EnablePatches();
+
+        if (IL2CPPChainloader.Instance.Plugins.ContainsKey(ConfigurationManagerTooltipPatch.PluginGuid))
+        {
+            new ConfigurationManagerTooltipPatch().Enable();
+        }
 
         ModulePatch.Summarise("Custom");
     }
