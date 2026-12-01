@@ -24,4 +24,10 @@ public class ConfigurationManagerTooltipPatch : ModulePatch
     {
         return Event.current.type == EventType.Repaint;
     }
+
+    [PatchPostfix]
+    public static void PatchPostfix()
+    {
+        GUIStyle.SetMouseTooltip(string.Empty, default);
+    }
 }
