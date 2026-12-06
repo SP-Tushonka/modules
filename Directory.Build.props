@@ -14,7 +14,16 @@
     <FileVersion>$(SptVersion)</FileVersion>
     <AssemblyVersion>$(SptVersion)</AssemblyVersion>
     <InformationalVersion>$(SptVersion)</InformationalVersion>
+    <!-- The server libraries already use ids such as SPTushonka.Common -->
+    <PackageId>$(MSBuildProjectName.Replace('SPT.', 'SPTushonka.Modules.'))</PackageId>
+    <Authors>Single Player Tushonka</Authors>
+    <Description>$(MSBuildProjectName.Replace('SPT.', '')) module for the Single Player Tushonka client</Description>
+    <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
+    <RepositoryUrl>https://github.com/SP-Tushonka/modules</RepositoryUrl>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)LICENSE.md" Pack="true" PackagePath="" Visible="false" />
+  </ItemGroup>
   <!-- Required by every project, declared once here. Version comes from Directory.Packages.props. -->
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" ExcludeAssets="runtime" PrivateAssets="all">
