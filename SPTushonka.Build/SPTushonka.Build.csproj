@@ -1,7 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
+    <PackageId>SPTushonka.Modules</PackageId>
+    <Description>Modules for the Single Player Tushonka client</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackModules</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
+  <!-- The module dlls ship inside this package, so the modules must not become dependencies -->
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <PrivateAssets>all</PrivateAssets>
+    </ProjectReference>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ProjectReference Include="..\SPTushonka.Common\SPTushonka.Common.csproj" />
     <ProjectReference Include="..\SPTushonka.Core\SPTushonka.Core.csproj" />
@@ -27,5 +37,10 @@
     <RemoveDir Directories="$(BuildRoot)" />
     <Copy SourceFiles="@(PluginDll)" DestinationFolder="$(PluginsDir)" />
     <Copy SourceFiles="@(PatcherDll)" DestinationFolder="$(PatchersDir)" />
+  </Target>
+  <Target Name="PackModules">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(TargetDir)SPTushonka.*.dll;$(TargetDir)sptushonka-prepatch.dll" Exclude="$(TargetDir)SPTushonka.Build.dll" PackagePath="lib/$(TargetFramework)" />
+    </ItemGroup>
   </Target>
 </Project>
