@@ -1,7 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <IsPackable>false</IsPackable>
+    <IsPackable>true</IsPackable>
+    <PackageId>SPTushonka.Modules</PackageId>
+    <Description>Modules for the Single Player Tushonka client</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);PackModules</TargetsForTfmSpecificContentInPackage>
   </PropertyGroup>
+  <!-- The module dlls ship inside this package, so the modules must not become dependencies -->
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <PrivateAssets>all</PrivateAssets>
+    </ProjectReference>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ProjectReference Include="..\SPT.Common\SPT.Common.csproj" />
     <ProjectReference Include="..\SPT.Core\SPT.Core.csproj" />
@@ -28,5 +38,10 @@
     <Copy SourceFiles="@(PluginDll)" DestinationFolder="$(PluginsDir)" />
     <Copy SourceFiles="@(PatcherDll)" DestinationFolder="$(PatchersDir)" />
     <Copy SourceFiles="$(MSBuildProjectDirectory)\..\LICENSE.md" DestinationFiles="$(BuildRoot)\LICENSE-Modules.txt" />
+  </Target>
+  <Target Name="PackModules">
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(TargetDir)spt-*.dll" PackagePath="lib/$(TargetFramework)" />
+    </ItemGroup>
   </Target>
 </Project>
