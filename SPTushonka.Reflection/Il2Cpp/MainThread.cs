@@ -135,6 +135,11 @@ public static class MainThread
     internal static bool TryPost(Action action)
     {
         ArgumentNullException.ThrowIfNull(action);
+        return TryEnqueue(new WorkItem(static state => ((Action)state)(), action));
+    }
+
+    private static bool TryEnqueue(WorkItem work)
+    {
         lock (QueueLock)
         {
             if (_stopping)
@@ -143,7 +148,7 @@ public static class MainThread
             }
 
             ThrowIfUnavailable();
-            Queue.Enqueue(new WorkItem(static state => ((Action)state)(), action));
+            Queue.Enqueue(work);
             return true;
         }
     }
@@ -238,7 +243,8 @@ public static class MainThread
         public override void Post(SendOrPostCallback d, object state)
         {
             ArgumentNullException.ThrowIfNull(d);
-            Enqueue(new WorkItem(d, state));
+            // Awaits that finish while the game quits resume here on pool threads, where a throw ends the process
+            TryEnqueue(new WorkItem(d, state));
         }
 
         public override void Send(SendOrPostCallback d, object state)

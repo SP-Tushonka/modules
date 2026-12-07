@@ -72,7 +72,8 @@ public static class ServerActionPatches
 
         var status = _pendingStop.Value;
         _pendingStop = null;
-        var game = Singleton<AbstractGame>.Instance as LocalGame;
+        // Fika's raid is not a LocalGame, both derive from this base
+        var game = Singleton<AbstractGame>.Instance?.TryCast<BaseLocalGame<EftGamePlayerOwner>>();
         var player = Singleton<GameWorld>.Instance?.MainPlayer;
         if (game != null && player != null && game.Status == GameStatus.Started)
         {
@@ -201,8 +202,13 @@ public static class ServerActionPatches
                 }
                 case CutsceneActionExitAfterCutscene exit:
                 {
-                    var status = exit.ExitStatus;
-                    StopRaid(status);
+                    // With Fika every machine runs this for every cutscene, so only a player in the cutscene leaves
+                    var player = Singleton<GameWorld>.Instance?.MainPlayer;
+                    if (player != null && playersId != null && playersId.Contains(player.PlayerId))
+                    {
+                        StopRaid(exit.ExitStatus);
+                    }
+
                     break;
                 }
             }

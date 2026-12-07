@@ -272,22 +272,26 @@ public static class FinalMissionDirectorPatches
         if (container != null)
         {
             container.Init(player.PlayerId);
-            Uncover(container, controller);
         }
 
         var taken = new List<Item>();
         var equipment = player.Profile.Inventory.Equipment;
         foreach (var name in InventoryEquipment.AllSlotNames)
         {
-            var slot = kept.Contains(name.ToString()) ? null : equipment.GetSlot(name);
+            var slot = equipment.GetSlot(name);
             var item = slot == null ? null : slot.ContainedItem;
             if (item == null)
             {
                 continue;
             }
 
+            // A kept rig or secure container stays on the player but is emptied. Plates and inserts sit in its slots and stay
+            if (kept.Contains(name.ToString()))
+            {
+                taken.AddRange(GridContents(item));
+            }
             // The game reads the special slots off the pockets item every frame, so pockets are emptied instead
-            if (name == EquipmentSlot.Pockets)
+            else if (name == EquipmentSlot.Pockets)
             {
                 taken.AddRange(Contents(item));
             }
@@ -395,23 +399,20 @@ public static class FinalMissionDirectorPatches
         return false;
     }
 
-    /// <summary>
-    ///     Mark the container as searched for the player so its contents show without a search
-    /// </summary>
-    /// <param name="container">Container the gear goes into</param>
-    /// <param name="controller">Player's inventory controller</param>
-    private static void Uncover(PrivateLootableContainer container, InventoryController controller)
+    // The player has to search the cabinet to find their gear again, so moving it there must not leave it known
+    private static void Forget(Item item, InventoryController controller)
     {
-        var root = container.ItemOwner.RootItem.TryCast<LootContainer>();
-        var search = ((Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase)controller.SearchController).TryCast<PlayerSearchController>();
-        if (root == null || search == null)
+        var search = ((Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase)controller.SearchController).TryCast<ActiveSearchController>();
+        if (search == null)
         {
-            Log.LogWarning($"final mission: could not uncover '{container.Id}' for the player");
             return;
         }
 
-        search.SetItemAsKnown(root, false);
-        search.SetItemAsSearched(root);
+        foreach (var known in item.GetAllItems())
+        {
+            search.ForgetItem(known);
+            search.RemoveItemFromTemporaryKnown(known);
+        }
     }
 
     /// <summary>
@@ -439,24 +440,33 @@ public static class FinalMissionDirectorPatches
         return null;
     }
 
-    private static List<Item> Contents(Item container)
+    private static List<Item> GridContents(Item container)
     {
         var contents = new List<Item>();
         var compound = container.TryCast<CompoundItem>();
-        if (compound == null)
+        if (compound == null || compound.Grids == null)
         {
             return contents;
         }
 
-        if (compound.Grids != null)
+        foreach (var grid in compound.Grids)
         {
-            foreach (var grid in compound.Grids)
+            foreach (var item in grid.Items)
             {
-                foreach (var item in grid.Items)
-                {
-                    contents.Add(item);
-                }
+                contents.Add(item);
             }
+        }
+
+        return contents;
+    }
+
+    private static List<Item> Contents(Item container)
+    {
+        var contents = GridContents(container);
+        var compound = container.TryCast<CompoundItem>();
+        if (compound == null)
+        {
+            return contents;
         }
 
         if (compound.Slots != null)
@@ -500,6 +510,7 @@ public static class FinalMissionDirectorPatches
 
             if (Run(result, controller, "the controller cannot execute the move"))
             {
+                Forget(item, controller);
                 return true;
             }
         }
@@ -686,15 +697,12 @@ public static class FinalMissionDirectorPatches
         var inZone = InZone(player.Position);
         var hasItems = HasRequiredItems(player);
 
-        // The zone's own enter callback is server only, so the exit panel state is sent on entry
+        // The zone's enter and exit callbacks are server only. The exit timer panel stays up until it gets notInZone
         if (inZone != _stateSent)
         {
             _stateSent = inZone;
-            if (inZone)
-            {
-                var status = hasItems ? EFinalExitStatus.available : EFinalExitStatus.noItem;
-                new ChangeFinalExitStateEvent { playerId = player.PlayerId, exitStatus = status }.Invoke();
-            }
+            var status = !inZone ? EFinalExitStatus.notInZone : hasItems ? EFinalExitStatus.available : EFinalExitStatus.noItem;
+            new ChangeFinalExitStateEvent { playerId = player.PlayerId, exitStatus = status }.Invoke();
         }
 
         if (_evacuated || !_zone._evacuateInitialized)
@@ -712,6 +720,8 @@ public static class FinalMissionDirectorPatches
 
         var cutscene = _zone.GetVariantCutsceneId(player);
         Log.LogInfo($"final mission: evacuating with '{cutscene}'");
+        // The escape counts once the ending starts, so nothing during the boat scene may kill the player
+        player.ActiveHealthController?.SetDamageCoeff(0f);
         _zone.ActivateCutsceneForPlayer(player, cutscene);
     }
 }
