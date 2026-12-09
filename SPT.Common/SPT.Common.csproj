@@ -3,17 +3,6 @@
     <AssemblyName>spt-common</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <Reference
-      Include="bsg.componentace.compression.libs.zlib"
-      HintPath="..\Shared\Managed\bsg.componentace.compression.libs.zlib.dll"
-      Private="False"
-    />
-    <Reference Include="UnityEngine.CoreModule" HintPath="..\Shared\Managed\UnityEngine.CoreModule.dll" Private="False" />
-    <Reference Include="UnityEngine.UnityWebRequestModule">
-      <HintPath>..\Shared\Managed\UnityEngine.UnityWebRequestModule.dll</HintPath>
-    </Reference>
-  </ItemGroup>
-  <ItemGroup>
     <PackageReference Include="BepInEx.Core" />
     <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>

@@ -28,5 +28,7 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" ExcludeAssets="runtime" PrivateAssets="all">
       <IncludeAssets>compile; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <!-- Hollowed game and Unity assemblies, compile only because the game install provides them at runtime -->
+    <PackageReference Include="EscapeFromTushonka.GameLibs" IncludeAssets="compile" PrivateAssets="all" />
   </ItemGroup>
 </Project>
