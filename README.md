@@ -15,9 +15,10 @@ SPTushonka.SinglePlayer  | Simulating the online game while offline
 
 ## Building
 
-The projects reference BepInEx and the interop assemblies straight out of the game install named
-by `GameDir` in `Directory.Build.props`. Build `Modules.slnx` in Release, then copy
-`Build/BepInEx` over the install. Plugins live in `plugins/sptushonka/`, not loose in `plugins/`.
+BepInEx and the hollowed game assemblies come from the SPTushonka NuGet feed, so no game install is
+needed to build. Their versions are set in `Directory.Build.props`. Build `Modules.slnx` in Release,
+then copy `Build/BepInEx` over the install. Plugins live in `plugins/sptushonka/`, not loose in
+`plugins/`.
 
 ## Privacy
 SPT is an open source project. Your commit credentials as author of a commit will be visible by anyone. Please make sure you understand this before submitting a PR.

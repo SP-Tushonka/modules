@@ -5,7 +5,6 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="BepInEx.Preloader.Core"><HintPath>$(BepInExCore)/BepInEx.Preloader.Core.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="Mono.Cecil"><HintPath>$(BepInExCore)/Mono.Cecil.dll</HintPath><Private>false</Private></Reference>
+    <PackageReference Include="BepInEx.Preloader.Core" Version="$(BepInExVersion)" IncludeAssets="compile" PrivateAssets="all" />
   </ItemGroup>
 </Project>
