@@ -11,8 +11,9 @@ using SPTushonka.Reflection.Patching;
 namespace SPTushonka.SinglePlayer.Patches.Cutscenes;
 
 /// <summary>
-///     Breaks the Terminal cabinets when the intro ends, like the dedicated server. The client build breaks them while the
-///     scene loads, before its cabinet handlers listen and before any player counts towards the group size
+///     Breaks the Terminal cabinets when the base attack cutscene ends, like the dedicated server. The client build
+///     breaks them while the scene loads, before its cabinet handlers listen and before any player counts towards the
+///     group size
 /// </summary>
 public class ElectricalCabinetSelectorPatch : ModulePatch
 {
@@ -29,10 +30,10 @@ public class ElectricalCabinetSelectorPatch : ModulePatch
     }
 
     /// <summary>
-    ///     Set the cabinets up once the intro cutscene ends
+    ///     Set the cabinets up once the base attack cutscene ends
     /// </summary>
     /// <param name="selector">Scene's cabinet selector</param>
-    /// <returns>True when the selector now waits for the intro</returns>
+    /// <returns>True when the selector now waits for the cutscene</returns>
     public static bool WaitForIntro(ElectricalCabinetSelector selector)
     {
         var world = Singleton<GameWorld>.Instance;

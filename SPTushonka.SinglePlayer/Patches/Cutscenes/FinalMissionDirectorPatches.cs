@@ -10,6 +10,7 @@ using EFT.Interactive;
 using EFT.InventoryLogic;
 using EFT.Quests;
 using HarmonyLib;
+using JsonType;
 using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
@@ -31,6 +32,11 @@ public static class FinalMissionDirectorPatches
     private const int IntroDelayFrames = 120;
 
     /// <summary>
+    ///     Frames to wait for a cabinet before the intro starts without the gear stowed
+    /// </summary>
+    private const int CabinetTimeoutFrames = 1200;
+
+    /// <summary>
     ///     Seconds the server adds to a fixed-time cutscene before ending it. The offline controller has it at zero
     /// </summary>
     private const float LagCompensation = 2f;
@@ -40,12 +46,10 @@ public static class FinalMissionDirectorPatches
     /// </summary>
     private const string PierDoorKey = "6866adbe09b973bf45094339";
 
-    private const float PendingTimeoutSeconds = 10f;
-
     /// <summary>
-    ///     Slots kept on the player when the scene's own list cannot be read
+    ///     Slots kept on the player. The scene lists the same ones, but it is not loaded when the profile is stripped
     /// </summary>
-    private static readonly string[] FallbackKeptSlots =
+    private static readonly string[] KeptSlots =
     [
         "Dogtag",
         "SecuredContainer",
@@ -59,25 +63,53 @@ public static class FinalMissionDirectorPatches
     private static readonly ManualLogSource Log = BepInEx.Logging.Logger.CreateLogSource("SPTushonka");
 
     /// <summary>
-    ///     Weapons waiting for empty hands before they can be moved
+    ///     Gear taken off the profile before the player spawned, waiting for a cabinet
     /// </summary>
-    private static readonly List<Item> _pending = [];
+    private static readonly List<Item> _taken = [];
 
-    private static PrivateLootableContainer _pendingContainer;
-    private static float _pendingUntil;
-    private static string _lastRefusal;
     private static GameWorld _world;
     private static MapTimelinesBank _bank;
     private static FinallExitZone _zone;
     private static string _timerCutsceneId;
     private static List<WorldInteractiveObject> _gates;
     private static int _frames;
-    private static bool _inventoryTaken;
+    private static bool _gearPlaced;
     private static bool _introStarted;
     private static bool _timerCutsceneSeen;
     private static bool _zoneInitialised;
     private static bool _stateSent;
     private static bool _evacuated;
+
+    /// <summary>
+    ///     Takes the gear off the profile before the player is created, as the server does when a player connects.
+    ///     Stripping a spawned player has to fight the weapon in their hands and moves through their inventory controller
+    /// </summary>
+    public class StripPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(LocalGame), nameof(LocalGame.Create));
+        }
+
+        [PatchPrefix]
+        public static void Prefix(Profile profile, LocationSettings.Location location)
+        {
+            _taken.Clear();
+            if (profile == null || location == null || !string.Equals(location.Id, "Terminal", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            try
+            {
+                StripProfile(profile);
+            }
+            catch (Exception ex)
+            {
+                Log.LogError($"final mission: stripping the profile failed: {ex}");
+            }
+        }
+    }
 
     public class StartPatch : ModulePatch
     {
@@ -141,14 +173,12 @@ public static class FinalMissionDirectorPatches
         _timerCutsceneId = null;
         _gates = null;
         _frames = 0;
-        _inventoryTaken = false;
+        _gearPlaced = false;
         _introStarted = false;
         _timerCutsceneSeen = false;
         _zoneInitialised = false;
         _stateSent = false;
         _evacuated = false;
-        _pending.Clear();
-        _pendingContainer = null;
     }
 
     private static void Begin(GameWorld world)
@@ -165,6 +195,7 @@ public static class FinalMissionDirectorPatches
         var timer = UnityEngine.Object.FindObjectOfType<StartCutsceneByTimer>();
         _timerCutsceneId = timer == null ? null : timer.cutsceneId;
         Log.LogInfo($"final mission: {bank.timelines.Count} timelines, exit zone {(_zone == null ? "missing" : "found")}");
+        CheckKeptSlots();
     }
 
     private static void Tick()
@@ -178,11 +209,6 @@ public static class FinalMissionDirectorPatches
         }
 
         _frames++;
-        if (_pending.Count > 0 && _frames % 30 == 0)
-        {
-            RetryPending();
-        }
-
         if (!_introStarted)
         {
             TryStartIntro(server, client);
@@ -215,7 +241,7 @@ public static class FinalMissionDirectorPatches
     }
 
     /// <summary>
-    ///     Take the gear away, then start the intro once the weapons are gone. The intro takes the hands too
+    ///     Stow the gear taken before the spawn, then start the intro
     /// </summary>
     /// <param name="server">Server cutscene controller</param>
     /// <param name="client">Client cutscene controller</param>
@@ -227,15 +253,20 @@ public static class FinalMissionDirectorPatches
             return;
         }
 
-        if (!_inventoryTaken)
+        if (!_gearPlaced)
         {
-            _inventoryTaken = true;
-            TakeAwayInventory(_world.MainPlayer);
-        }
+            _gearPlaced = PlaceGear(_world.MainPlayer);
+            if (!_gearPlaced && _frames < CabinetTimeoutFrames)
+            {
+                return;
+            }
 
-        if (_pending.Count > 0)
-        {
-            return;
+            if (!_gearPlaced)
+            {
+                _gearPlaced = true;
+                Log.LogError($"final mission: no cabinet became free, {_taken.Count} item(s) of the player's gear are lost for this raid");
+                _taken.Clear();
+            }
         }
 
         _introStarted = true;
@@ -254,28 +285,13 @@ public static class FinalMissionDirectorPatches
     }
 
     /// <summary>
-    ///     Move the player's gear into a free private container stamped with their id. The client's TryTakeAwayInventory
-    ///     is a stub, so its steps run here
+    ///     Take the gear off a profile. The client's TryTakeAwayInventory is a stub, so its steps run here
     /// </summary>
-    /// <param name="player">Player to strip</param>
-    private static void TakeAwayInventory(Player player)
+    /// <param name="profile">Profile the local player is about to be created from</param>
+    private static void StripProfile(Profile profile)
     {
-        var taker = UnityEngine.Object.FindObjectOfType<TakeInventoryFromConnectedPlayer>();
-        if (taker == null)
-        {
-            return;
-        }
-
-        var kept = KeptSlots(taker);
-        var controller = player.InventoryController;
-        var container = FreeContainer(taker);
-        if (container != null)
-        {
-            container.Init(player.PlayerId);
-        }
-
-        var taken = new List<Item>();
-        var equipment = player.Profile.Inventory.Equipment;
+        var candidates = new List<Item>();
+        var equipment = profile.Inventory.Equipment;
         foreach (var name in InventoryEquipment.AllSlotNames)
         {
             var slot = equipment.GetSlot(name);
@@ -286,133 +302,68 @@ public static class FinalMissionDirectorPatches
             }
 
             // A kept rig or secure container stays on the player but is emptied. Plates and inserts sit in its slots and stay
-            if (kept.Contains(name.ToString()))
+            if (KeptSlots.Contains(name.ToString(), StringComparer.OrdinalIgnoreCase))
             {
-                taken.AddRange(GridContents(item));
+                candidates.AddRange(GridContents(item));
             }
             // The game reads the special slots off the pockets item every frame, so pockets are emptied instead
             else if (name == EquipmentSlot.Pockets)
             {
-                taken.AddRange(Contents(item));
-            }
-            else if (name == EquipmentSlot.FirstPrimaryWeapon || name == EquipmentSlot.SecondPrimaryWeapon || name == EquipmentSlot.Holster || name == EquipmentSlot.Scabbard)
-            {
-                _pending.Add(item);
+                candidates.AddRange(Contents(item));
             }
             else
             {
-                taken.Add(item);
+                candidates.Add(item);
             }
         }
 
-        _pendingContainer = container;
-        var moved = 0;
-        var removed = 0;
-        foreach (var item in taken)
+        foreach (var item in candidates)
         {
-            if (container != null && MoveInto(item, container, controller))
+            var address = item.CurrentAddress;
+            if (address == null || address.RemoveWithoutRestrictions(item).Failed)
             {
-                moved++;
+                Log.LogWarning($"final mission: could not take '{item.TemplateId}' off the profile");
+                continue;
             }
-            else if (Remove(item, controller))
-            {
-                removed++;
-            }
+
+            _taken.Add(item);
         }
 
-        if (_pending.Count > 0)
-        {
-            _pendingUntil = Time.time + PendingTimeoutSeconds;
-            player.SetEmptyHands(null);
-        }
-
-        var target = container == null ? "no container" : container.Id;
-        Log.LogInfo(
-            $"final mission: moved {moved} and removed {removed} item(s), into {target}, {_pending.Count} weapon(s) waiting for empty hands, kept {string.Join(", ", kept)}"
-        );
+        Log.LogInfo($"final mission: took {_taken.Count} item(s) off the profile before spawn, kept {string.Join(", ", KeptSlots)}");
     }
 
     /// <summary>
-    ///     Move the next pending weapon once the hands are empty, giving up after the timeout
+    ///     Put the taken gear into a free private container stamped with the player's id. The player's search
+    ///     controller never saw the gear arrive, so they have to search the cabinet to find it
     /// </summary>
-    private static void RetryPending()
+    /// <param name="player">Player the gear belongs to</param>
+    /// <returns>True once the gear is stowed, false while no cabinet has an item owner yet</returns>
+    private static bool PlaceGear(Player player)
     {
-        var player = _world.MainPlayer;
-        var controller = player.InventoryController;
-        var equipment = player.Profile.Inventory.Equipment;
-        for (var i = _pending.Count - 1; i >= 0; i--)
+        var taker = UnityEngine.Object.FindObjectOfType<TakeInventoryFromConnectedPlayer>();
+        var container = taker == null ? null : FreeContainer(taker);
+        var root = container == null ? null : container.ItemOwner.RootItem.TryCast<CompoundItem>();
+        if (root == null || root.Grids == null)
         {
-            if (!IsEquipped(_pending[i], equipment))
-            {
-                Log.LogInfo($"final mission: took weapon '{_pending[i].TemplateId}'");
-                _pending.RemoveAt(i);
-            }
+            return false;
         }
 
-        if (_pending.Count == 0)
+        container.Init(player.PlayerId);
+        var placed = 0;
+        foreach (var item in _taken)
         {
-            return;
-        }
-
-        if (Time.time > _pendingUntil)
-        {
-            foreach (var item in _pending)
+            if (root.Grids.Any(grid => !grid.AddAnywhere(item, EErrorHandlingType.Ignore).Failed))
             {
-                Log.LogError($"final mission: could not take '{item.TemplateId}', left on the player, {_lastRefusal}");
+                placed++;
+                continue;
             }
 
-            _pending.Clear();
-            return;
+            Log.LogError($"final mission: no room for '{item.TemplateId}' in {container.Id}");
         }
 
-        if (player.ScheduledProcess != null)
-        {
-            _lastRefusal = "the hands were still changing";
-            return;
-        }
-
-        if (player.HandsController == null || player.HandsController.TryCast<Player.EmptyHandsController>() == null)
-        {
-            _lastRefusal = "the hands never emptied";
-            player.SetEmptyHands(null);
-            return;
-        }
-
-        var next = _pending[_pending.Count - 1];
-        if (_pendingContainer == null || !MoveInto(next, _pendingContainer, controller))
-        {
-            Remove(next, controller);
-        }
-    }
-
-    private static bool IsEquipped(Item item, InventoryEquipment equipment)
-    {
-        foreach (var name in InventoryEquipment.AllSlotNames)
-        {
-            var slot = equipment.GetSlot(name);
-            if (slot != null && slot.ContainedItem != null && slot.ContainedItem.Id == item.Id)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    // The player has to search the cabinet to find their gear again, so moving it there must not leave it known
-    private static void Forget(Item item, InventoryController controller)
-    {
-        var search = ((Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase)controller.SearchController).TryCast<ActiveSearchController>();
-        if (search == null)
-        {
-            return;
-        }
-
-        foreach (var known in item.GetAllItems())
-        {
-            search.ForgetItem(known);
-            search.RemoveItemFromTemporaryKnown(known);
-        }
+        Log.LogInfo($"final mission: stowed {placed} of {_taken.Count} item(s) in {container.Id}");
+        _taken.Clear();
+        return true;
     }
 
     /// <summary>
@@ -436,7 +387,6 @@ public static class FinalMissionDirectorPatches
             }
         }
 
-        Log.LogWarning($"final mission: none of the {taker.containers.Count} private container(s) is free with an item owner");
         return null;
     }
 
@@ -483,99 +433,25 @@ public static class FinalMissionDirectorPatches
         return contents;
     }
 
-    private static bool MoveInto(Item item, PrivateLootableContainer container, InventoryController controller)
+    // The profile is stripped before the scene loads, so a client update that changes the scene's list would go unnoticed
+    private static void CheckKeptSlots()
     {
-        var root = container.ItemOwner.RootItem.TryCast<CompoundItem>();
-        if (root == null || root.Grids == null)
+        var taker = UnityEngine.Object.FindObjectOfType<TakeInventoryFromConnectedPlayer>();
+        if (taker == null || taker._slotsToIgnoreFirstPart == null)
         {
-            _lastRefusal = "the container has no grid";
-            return false;
+            return;
         }
 
-        _lastRefusal = "no free space";
-        foreach (var grid in root.Grids)
+        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var slot in taker._slotsToIgnoreFirstPart)
         {
-            var address = grid.FindLocationForItem(item);
-            if (address == null)
-            {
-                continue;
-            }
-
-            var result = ItemManipulator.Move(item, address, controller, true);
-            if (result.Failed)
-            {
-                _lastRefusal = result.Error == null ? "move refused" : result.Error.ToString();
-                continue;
-            }
-
-            if (Run(result, controller, "the controller cannot execute the move"))
-            {
-                Forget(item, controller);
-                return true;
-            }
+            listed.Add(slot);
         }
 
-        return false;
-    }
-
-    private static bool Remove(Item item, InventoryController controller)
-    {
-        var result = ItemManipulator.Remove(item, controller, true);
-        if (result.Failed)
+        if (!listed.SetEquals(KeptSlots))
         {
-            _lastRefusal = result.Error == null ? "removal refused" : result.Error.ToString();
-            return false;
+            Log.LogError($"final mission: the scene keeps {string.Join(", ", listed)} but the profile was stripped keeping {string.Join(", ", KeptSlots)}");
         }
-
-        return Run(result, controller, "the controller cannot execute the removal");
-    }
-
-    /// <summary>
-    ///     Run an inventory operation through the controller
-    /// </summary>
-    /// <param name="operation">Operation to run</param>
-    /// <param name="controller">Player's inventory controller</param>
-    /// <param name="refusal">Reason recorded when the controller cannot execute it</param>
-    /// <returns>True when the operation was sent</returns>
-    private static bool Run(OperationResult operation, InventoryController controller, string refusal)
-    {
-        if (!operation.Value.CanExecute(controller))
-        {
-            _lastRefusal = refusal;
-            return false;
-        }
-
-        controller.TryRunNetworkTransaction(operation, null);
-        return true;
-    }
-
-    private static HashSet<string> KeptSlots(TakeInventoryFromConnectedPlayer taker)
-    {
-        var kept = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            var listed = taker._slotsToIgnoreFirstPart;
-            if (listed != null)
-            {
-                foreach (var slot in listed)
-                {
-                    kept.Add(slot);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Log.LogError($"final mission: could not read the scene's kept slots: {ex.Message}");
-        }
-
-        if (kept.Count > 0)
-        {
-            return kept;
-        }
-
-        Log.LogWarning("final mission: the scene listed no slots to keep, using the known set");
-        kept.UnionWith(FallbackKeptSlots);
-        return kept;
     }
 
     /// <summary>
@@ -718,7 +594,15 @@ public static class FinalMissionDirectorPatches
             return;
         }
 
+        // No ending task in progress means no ending cutscene, and an empty one would leave the player standing in the raid
         var cutscene = _zone.GetVariantCutsceneId(player);
+        if (string.IsNullOrEmpty(cutscene))
+        {
+            Log.LogInfo("final mission: the player is on no ending task, bad end");
+            _zone.ImmediateBadEndForPlayer(player);
+            return;
+        }
+
         Log.LogInfo($"final mission: evacuating with '{cutscene}'");
         // The escape counts once the ending starts, so nothing during the boat scene may kill the player
         player.ActiveHealthController?.SetDamageCoeff(0f);
