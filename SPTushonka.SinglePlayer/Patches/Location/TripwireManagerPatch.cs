@@ -23,6 +23,7 @@ namespace SPTushonka.SinglePlayer.Patches.Location;
 ///     Fika's host and client worlds override the factory and create their own manager. Their overrides never call the
 ///     method patched here, so this does nothing in a Fika raid.
 /// </remarks>
+// Recheck on the next client build (5.1). If tripwire mines and Wedge's traps work in local raids without this patch, remove it
 public class TripwireManagerPatch : ModulePatch
 {
     protected override MethodBase GetTargetMethod()

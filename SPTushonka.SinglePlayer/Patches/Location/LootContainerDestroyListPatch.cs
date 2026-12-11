@@ -9,6 +9,7 @@ namespace SPTushonka.SinglePlayer.Patches.Location;
 
 // A container left out of the raid's loot has its GameObjectsToDestroy hidden. A destroyed or missing
 // entry in that list throws a NullReferenceException and the raid never loads, so dead entries are removed first
+// Recheck on the next client build (5.1). If its missing object warning no longer shows on any map, remove it
 public class LootContainerDestroyListPatch : ModulePatch
 {
     protected override MethodBase GetTargetMethod()
