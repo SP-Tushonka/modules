@@ -10,16 +10,17 @@ namespace SPTushonka.Reflection.Utils;
 
 public static class PatchConstants
 {
-    public static BindingFlags PrivateFlags { get; private set; }
-    public static BindingFlags PublicFlags { get; private set; }
-    public static BindingFlags PublicDeclaredFlags { get; private set; }
-    public static Type[] EftTypes { get; private set; }
-    public static Type[] FilesCheckerTypes { get; private set; }
-    public static Type LocalGameType { get; private set; }
-    public static Type ExfilPointManagerType { get; private set; }
-    public static Type SessionInterfaceType { get; private set; }
-    public static Type BackendSessionInterfaceType { get; private set; }
-    public static Type BackendProfileInterfaceType { get; private set; }
+    public static BindingFlags PrivateFlags { get; } = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+    public static BindingFlags PublicFlags { get; } = BindingFlags.Public | BindingFlags.Instance;
+    public static BindingFlags PublicDeclaredFlags { get; } = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+
+    public static Type[] EftTypes => field ??= typeof(AbstractGame).Assembly.GetTypes();
+    public static Type[] FilesCheckerTypes => field ??= typeof(ICheckResult).Assembly.GetTypes();
+    public static Type LocalGameType => field ??= EftTypes.SingleCustom(x => x.Name == "LocalGame");
+    public static Type ExfilPointManagerType => field ??= EftTypes.SingleCustom(x => HasMethod(x, "InitAllExfiltrationPoints"));
+    public static Type SessionInterfaceType => field ??= FindInterface(nameof(IEftSession.GetPhpSessionId));
+    public static Type BackendSessionInterfaceType => field ??= FindInterface("ChangeProfileStatus");
+    public static Type BackendProfileInterfaceType => field ??= FindInterface("get_Profile", 2);
 
     private static IEftSession _backEndSession;
     public static IEftSession BackEndSession
@@ -35,23 +36,15 @@ public static class PatchConstants
         }
     }
 
-    static PatchConstants()
+    private static bool HasMethod(Type type, string methodName)
     {
-        _ = nameof(IEftSession.GetPhpSessionId);
+        return type.GetMethods().Any(x => x.Name == methodName);
+    }
 
-        PrivateFlags = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        PublicFlags = BindingFlags.Public | BindingFlags.Instance;
-        PublicDeclaredFlags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly;
-        EftTypes = typeof(AbstractGame).Assembly.GetTypes();
-        FilesCheckerTypes = typeof(ICheckResult).Assembly.GetTypes();
-        LocalGameType = EftTypes.SingleCustom(x => x.Name == "LocalGame");
-        ExfilPointManagerType = EftTypes.SingleCustom(x => x.GetMethod("InitAllExfiltrationPoints") != null);
-        SessionInterfaceType = EftTypes.SingleCustom(x => x.GetMethods().Select(y => y.Name).Contains("GetPhpSessionId") && x.IsInterface);
-        BackendSessionInterfaceType = EftTypes.SingleCustom(x =>
-            x.GetMethods().Select(y => y.Name).Contains("ChangeProfileStatus") && x.IsInterface
-        );
-        BackendProfileInterfaceType = EftTypes.SingleCustom(x =>
-            x.GetMethods().Length == 2 && x.GetMethods().Select(y => y.Name).Contains("get_Profile") && x.IsInterface
+    private static Type FindInterface(string methodName, int? methodCount = null)
+    {
+        return EftTypes.SingleCustom(x =>
+            x.IsInterface && HasMethod(x, methodName) && (methodCount == null || x.GetMethods().Length == methodCount)
         );
     }
 
