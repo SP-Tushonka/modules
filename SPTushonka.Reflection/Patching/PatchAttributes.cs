@@ -1,4 +1,5 @@
 using System;
+using HarmonyLib;
 
 namespace SPTushonka.Reflection.Patching;
 
@@ -10,6 +11,12 @@ public class PatchPostfixAttribute : Attribute;
 
 [AttributeUsage(AttributeTargets.Method)]
 public class PatchFinalizerAttribute : Attribute;
+
+[AttributeUsage(AttributeTargets.Method)]
+public class PatchReverseAttribute(HarmonyReversePatchType type = HarmonyReversePatchType.Original) : Attribute
+{
+    public HarmonyReversePatchType ReversePatchType { get; } = type;
+}
 
 /// <summary>
 ///     If added to a patch, it will not be used during auto patching

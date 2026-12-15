@@ -46,6 +46,7 @@ public abstract class ModulePatch
     private readonly List<HarmonyMethod> _prefixList;
     private readonly List<HarmonyMethod> _postfixList;
     private readonly List<HarmonyMethod> _finalizerList;
+    private readonly List<HarmonyMethod> _reverseList;
 
     protected ModulePatch()
         : this(null) { }
@@ -61,8 +62,9 @@ public abstract class ModulePatch
         _prefixList = GetPatchMethods(typeof(PatchPrefixAttribute));
         _postfixList = GetPatchMethods(typeof(PatchPostfixAttribute));
         _finalizerList = GetPatchMethods(typeof(PatchFinalizerAttribute));
+        _reverseList = GetPatchMethods(typeof(PatchReverseAttribute));
 
-        if (_prefixList.Count == 0 && _postfixList.Count == 0 && _finalizerList.Count == 0)
+        if (_prefixList.Count == 0 && _postfixList.Count == 0 && _finalizerList.Count == 0 && _reverseList.Count == 0)
         {
             throw new PatchException($"{GetType().Name}: At least one of the patch methods must be specified");
         }
@@ -124,6 +126,13 @@ public abstract class ModulePatch
             foreach (var finalizer in _finalizerList)
             {
                 _harmony.Patch(TargetMethod, finalizer: finalizer);
+            }
+
+            foreach (var reverse in _reverseList)
+            {
+                var reversePatchType =
+                    reverse.method.GetCustomAttribute<PatchReverseAttribute>()?.ReversePatchType ?? HarmonyReversePatchType.Original;
+                _harmony.CreateReversePatcher(TargetMethod, reverse).Patch(reversePatchType);
             }
 
             Logger.LogInfo($"Enabled patch {name}");
