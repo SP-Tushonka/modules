@@ -62,6 +62,7 @@ public class SPTSingleplayerPlugin : BaseUnityPlugin
 
             // 4.1.0
             new DebugBotDataFileCheckPatch().Enable();
+            new ScopeMissingReticlePatch().Enable();
         }
         catch (Exception ex)
         {
