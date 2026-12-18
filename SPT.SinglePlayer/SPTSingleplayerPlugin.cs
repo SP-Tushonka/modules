@@ -59,6 +59,9 @@ public class SPTSingleplayerPlugin : BaseUnityPlugin
             new RemoveTransitionRaidModeSetPatch().Enable();
             new FixDisableBossSpawningOptionPatch().Enable();
             new DisableHideoutCounterResetPatch().Enable();
+
+            // 4.1.0
+            new DebugBotDataFileCheckPatch().Enable();
         }
         catch (Exception ex)
         {
