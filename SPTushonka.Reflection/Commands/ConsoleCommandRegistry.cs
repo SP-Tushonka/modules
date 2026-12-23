@@ -27,6 +27,8 @@ public static class ConsoleCommandRegistry
     /// </summary>
     private static readonly HashSet<Type> _registered = [];
 
+    private static readonly Dictionary<Type, Func<bool>> _conditions = [];
+
     private static ConsoleInitPatch _patch;
 
     /// <summary>
@@ -72,6 +74,18 @@ public static class ConsoleCommandRegistry
     }
 
     /// <summary>
+    ///     Register every tagged public static method of <paramref name="type"/> and refuse to run them while
+    ///     <paramref name="isEnabled"/> returns false
+    /// </summary>
+    /// <param name="type">Class holding the commands</param>
+    /// <param name="isEnabled">Check made each time one of the commands is used</param>
+    public static void RegisterCommandGroup(Type type, Func<bool> isEnabled)
+    {
+        _conditions[type] = isEnabled;
+        RegisterCommandGroup(type);
+    }
+
+    /// <summary>
     ///     Register the pending command groups
     /// </summary>
     private static void Flush()
@@ -114,23 +128,30 @@ public static class ConsoleCommandRegistry
         var parameters = method.GetParameters();
         if (parameters.Length == 0)
         {
-            ConsoleScreen.Processor.RegisterCommand(name, new Action(() => Invoke(method, [])), description);
+            ConsoleScreen.Processor.RegisterCommand(name, new Action(() => Invoke(name, method, [])), description);
             return;
         }
 
         Il2CppReferenceArray<Il2CppSystem.Type> types = new(parameters.Select(p => Il2CppType.From(p.ParameterType)).ToArray());
         Il2CppSystem.Action<Il2CppReferenceArray<Il2CppSystem.Object>> call =
-            new Action<Il2CppReferenceArray<Il2CppSystem.Object>>(args => Invoke(method, Convert(parameters, args)));
+            new Action<Il2CppReferenceArray<Il2CppSystem.Object>>(args => Invoke(name, method, Convert(parameters, args)));
         ConsoleScreen.Processor.RegisterAnonymousCommand(name, types, call, description);
     }
 
     /// <summary>
     ///     Run a command and report its exception in the console
     /// </summary>
+    /// <param name="name">Name typed in the console</param>
     /// <param name="method">Command method</param>
     /// <param name="args">Arguments for the method</param>
-    private static void Invoke(MethodInfo method, object[] args)
+    private static void Invoke(string name, MethodInfo method, object[] args)
     {
+        if (_conditions.TryGetValue(method.DeclaringType, out var isEnabled) && !isEnabled())
+        {
+            ConsoleScreen.LogError($"{name} is disabled");
+            return;
+        }
+
         try
         {
             method.Invoke(null, args);

@@ -12,11 +12,11 @@ public class Plugin : BasePlugin
 {
     public override void Load()
     {
-        ConsoleCommandRegistry.RegisterCommandGroup(typeof(GodModeCommand));
-        ConsoleCommandRegistry.RegisterCommandGroup(typeof(NoclipCommand));
-        ConsoleCommandRegistry.RegisterCommandGroup(typeof(BotMonitor));
-        ConsoleCommandRegistry.RegisterCommandGroup(typeof(TeleportCommands));
-        ConsoleCommandRegistry.RegisterCommandGroup(typeof(DebugExtractCommand));
+        ConsoleCommandRegistry.RegisterCommandGroup(typeof(GodModeCommand), () => DebugCommands.Enabled);
+        ConsoleCommandRegistry.RegisterCommandGroup(typeof(NoclipCommand), () => DebugCommands.Enabled);
+        ConsoleCommandRegistry.RegisterCommandGroup(typeof(BotMonitor), () => DebugCommands.Enabled);
+        ConsoleCommandRegistry.RegisterCommandGroup(typeof(TeleportCommands), () => DebugCommands.Enabled);
+        ConsoleCommandRegistry.RegisterCommandGroup(typeof(DebugExtractCommand), () => DebugCommands.Enabled);
 
         new PatchManager(this, true).EnablePatches();
 
