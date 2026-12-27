@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -115,11 +116,11 @@ public static class ConsoleCommandRegistry
     }
 
     /// <summary>
-    ///     Register one method under one name. A method with parameters goes in as an anonymous command so the console
-    ///     parses its arguments.
+    ///     Registers a method as a console command. The method's parameters determine the command's argument parser
     /// </summary>
     /// <param name="name">Name typed in the console</param>
     /// <param name="description">Text shown in the console's help</param>
+    /// <param name="aliases">Extra names the command answers to</param>
     /// <param name="method">Command method</param>
     private static void Register(string name, string description, string[] aliases, MethodInfo method)
     {
@@ -224,18 +225,26 @@ public static class ConsoleCommandRegistry
         return Marshal.PtrToStructure(data, type);
     }
 
+    /// <summary>
+    ///     Adds a command to the console command processor
+    /// </summary>
+    /// <param name="fullName">Name typed in the console, including any group hierarchy</param>
+    /// <param name="parameters">Parameters that determine the command's arguments</param>
+    /// <param name="call">Invoked when the command is executed</param>
+    /// <param name="description">Text shown in the console's help</param>
+    /// <param name="aliases">Extra names the command answers to</param>
     private static void RegisterCommand(
-        string commandFullName,
+        string fullName,
         ParameterInfo[] parameters,
         Action<Il2CppReferenceArray<Il2CppSystem.Object>> call,
         string description,
         string[] aliases
     )
     {
-        var commandGroup = ConsoleScreen.Processor.FindCommandGroup(commandFullName);
+        var commandGroup = ConsoleScreen.Processor.FindCommandGroup(fullName);
         var group = commandGroup.Item1;
-        var commandName = commandGroup.Item2;
-        var names = new List<string> { commandName };
+        var name = commandGroup.Item2;
+        var names = new List<string> { name };
         if (aliases != null)
         {
             names.AddRange(aliases);
@@ -253,10 +262,7 @@ public static class ConsoleCommandRegistry
                     ParseMethodArguments(parameters),
                     new Func<Il2CppReferenceArray<Il2CppSystem.Object>, IConsoleCommand>(args => new ReflectionMethodCommand(
                         new Func<string>(() =>
-                            ConsoleScreen.Processor.GenerateOriginalInput(
-                                commandFullName,
-                                new List<Il2CppSystem.Object>(args).ToIl2CppList()
-                            )
+                            ConsoleScreen.Processor.GenerateOriginalInput(fullName, new List<Il2CppSystem.Object>(args).ToIl2CppList())
                         ),
                         call,
                         args
@@ -267,6 +273,11 @@ public static class ConsoleCommandRegistry
         ConsoleScreen.Processor.AddCommand(group, command);
     }
 
+    /// <summary>
+    ///     Creates command arguments from the parameters
+    /// </summary>
+    /// <param name="parameters">Method parameters to create console arguments for</param>
+    /// <returns>Command arguments</returns>
     private static CommandArgument[] ParseMethodArguments(ParameterInfo[] parameters)
     {
         return
@@ -274,11 +285,11 @@ public static class ConsoleCommandRegistry
             .. parameters.Select(
                 (parameterInfo) =>
                 {
-                    var consoleArgumentAttribute = parameterInfo.GetCustomAttributes<ConsoleArgumentAttribute>().FirstOrDefault();
+                    var argument = parameterInfo.GetCustomAttribute<ConsoleArgumentAttribute>();
                     return new CommandArgument(
                         parameterInfo.Name,
-                        consoleArgumentAttribute?.Description ?? string.Empty,
-                        consoleArgumentAttribute?.DefaultValue?.ToString() ?? string.Empty,
+                        argument?.Description ?? string.Empty,
+                        System.Convert.ToString(DefaultFor(parameterInfo), CultureInfo.InvariantCulture),
                         parameterInfo.ParameterType.ToIl2Cpp()
                     );
                 }
