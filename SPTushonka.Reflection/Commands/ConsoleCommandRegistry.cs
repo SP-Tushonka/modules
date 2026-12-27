@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using EFT.Console.Core;
 using EFT.UI;
 using HarmonyLib;
 using Il2CppInterop.Runtime;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using SPTushonka.Reflection.Il2Cpp;
 using SPTushonka.Reflection.Patching;
 
 namespace SPTushonka.Reflection.Commands;
@@ -105,11 +108,7 @@ public static class ConsoleCommandRegistry
                     continue;
                 }
 
-                Register(command.Name, command.Description, method);
-                foreach (var alias in command.Aliases)
-                {
-                    Register(alias, command.Description, method);
-                }
+                Register(command.Name, command.Description, command.Aliases, method);
             }
         }
 
@@ -117,25 +116,23 @@ public static class ConsoleCommandRegistry
     }
 
     /// <summary>
-    ///     Register one method under one name. A method with parameters goes in as an anonymous command so the console
-    ///     parses its arguments.
+    ///     Registers a method as a console command. The method's parameters determine the command's argument parser
     /// </summary>
     /// <param name="name">Name typed in the console</param>
     /// <param name="description">Text shown in the console's help</param>
+    /// <param name="aliases">Extra names the command answers to</param>
     /// <param name="method">Command method</param>
-    private static void Register(string name, string description, MethodInfo method)
+    private static void Register(string name, string description, string[] aliases, MethodInfo method)
     {
         var parameters = method.GetParameters();
         if (parameters.Length == 0)
         {
-            ConsoleScreen.Processor.RegisterCommand(name, new Action(() => Invoke(name, method, [])), description);
+            RegisterCommand(name, parameters, (_) => Invoke(name, method, []), description, aliases);
             return;
         }
 
-        Il2CppReferenceArray<Il2CppSystem.Type> types = new(parameters.Select(p => Il2CppType.From(p.ParameterType)).ToArray());
-        Il2CppSystem.Action<Il2CppReferenceArray<Il2CppSystem.Object>> call =
-            new Action<Il2CppReferenceArray<Il2CppSystem.Object>>(args => Invoke(name, method, Convert(parameters, args)));
-        ConsoleScreen.Processor.RegisterAnonymousCommand(name, types, call, description);
+        var call = new Action<Il2CppReferenceArray<Il2CppSystem.Object>>(args => Invoke(name, method, Convert(parameters, args)));
+        RegisterCommand(name, parameters, call, description, aliases);
     }
 
     /// <summary>
@@ -226,6 +223,78 @@ public static class ConsoleCommandRegistry
         }
 
         return Marshal.PtrToStructure(data, type);
+    }
+
+    /// <summary>
+    ///     Adds a command to the console command processor
+    /// </summary>
+    /// <param name="fullName">Name typed in the console, including any group hierarchy</param>
+    /// <param name="parameters">Parameters that determine the command's arguments</param>
+    /// <param name="call">Invoked when the command is executed</param>
+    /// <param name="description">Text shown in the console's help</param>
+    /// <param name="aliases">Extra names the command answers to</param>
+    private static void RegisterCommand(
+        string fullName,
+        ParameterInfo[] parameters,
+        Action<Il2CppReferenceArray<Il2CppSystem.Object>> call,
+        string description,
+        string[] aliases
+    )
+    {
+        var commandGroup = ConsoleScreen.Processor.FindCommandGroup(fullName);
+        var group = commandGroup.Item1;
+        var name = commandGroup.Item2;
+        var names = new List<string> { name };
+        if (aliases != null)
+        {
+            names.AddRange(aliases);
+        }
+
+        var command = new CommandItemInfo(
+            group,
+            new Il2CppStringArray([.. names]),
+            description,
+            string.Empty,
+            null,
+            new CommandFactory[1]
+            {
+                new(
+                    ParseMethodArguments(parameters),
+                    new Func<Il2CppReferenceArray<Il2CppSystem.Object>, IConsoleCommand>(args => new ReflectionMethodCommand(
+                        new Func<string>(() =>
+                            ConsoleScreen.Processor.GenerateOriginalInput(fullName, new List<Il2CppSystem.Object>(args).ToIl2CppList())
+                        ),
+                        call,
+                        args
+                    ))
+                ),
+            }
+        );
+        ConsoleScreen.Processor.AddCommand(group, command);
+    }
+
+    /// <summary>
+    ///     Creates command arguments from the parameters
+    /// </summary>
+    /// <param name="parameters">Method parameters to create console arguments for</param>
+    /// <returns>Command arguments</returns>
+    private static CommandArgument[] ParseMethodArguments(ParameterInfo[] parameters)
+    {
+        return
+        [
+            .. parameters.Select(
+                (parameterInfo) =>
+                {
+                    var argument = parameterInfo.GetCustomAttribute<ConsoleArgumentAttribute>();
+                    return new CommandArgument(
+                        parameterInfo.Name,
+                        argument?.Description ?? string.Empty,
+                        System.Convert.ToString(DefaultFor(parameterInfo), CultureInfo.InvariantCulture),
+                        parameterInfo.ParameterType.ToIl2Cpp()
+                    );
+                }
+            ),
+        ];
     }
 
     /// <summary>
